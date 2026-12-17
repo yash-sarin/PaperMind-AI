@@ -22,6 +22,14 @@ PaperMind AI is a local research workspace for reading PDFs and studying their c
 
 A PDF is extracted and split into passages. The backend embeds and indexes the passages in Qdrant. When a tool needs source material, the backend retrieves passages and returns evidence with the result.
 
+## Security scope
+
+This repository is source code for a local, single-user application; making the GitHub repository public does not deploy the application or make its local data public. The application does not currently implement user authentication or authorization and must not be exposed directly to the public internet. Keep the API bound to loopback, and use an authenticated deployment architecture before hosting it for remote users.
+
+The Docker Compose database and vector-store ports bind to `127.0.0.1` so they are not published on all network interfaces. Do not remove this restriction on an untrusted network.
+
+Uploaded PDF filenames are treated as untrusted input. The backend rejects path components and creates files exclusively to prevent path traversal and accidental overwrites.
+
 ## Windows setup
 
 The verified environment used Python 3.11, Node.js 24 with npm, Docker Desktop with Docker Compose, and Ollama. Start Docker Desktop and Ollama before running the app. The following installation commands are for a fresh clone. Keep any existing environment files and data volumes.
@@ -78,7 +86,7 @@ npm.cmd run build -- --webpack
 npm.cmd run start -- --hostname 127.0.0.1 --port 3001
 ```
 
-Open [PaperMind AI](http://127.0.0.1:3001). For development, run `npm.cmd run dev -- --hostname 127.0.0.1` and open [the development frontend](http://127.0.0.1:3000). `NEXT_PUBLIC_API_URL` is a browser-visible API URL. Set it before building and keep credentials out of it.
+Open [PaperMind AI](http://127.0.0.1:3001). For development, run `npm.cmd run dev -- --hostname 127.0.0.1` and open the development frontend at `http://127.0.0.1:3000`. `NEXT_PUBLIC_API_URL` is a browser-visible API URL. Set it before building and keep credentials out of it.
 
 ## Verification
 
@@ -96,7 +104,6 @@ Backend regression tests live in `backend/test_*.py`. Use the project virtual en
 - Research Summary, Compare Papers, Multi-PDF Chat, and Review Paper remain unavailable in the launcher after the release audit.
 - Scanned image-only PDFs need text extraction before indexing. Generated answers and citations should be checked against the source.
 - Generation speed depends on the machine and the selected document. The verified setup uses local CPU-only inference for the main generation workflows.
-- This release targets a trusted local machine. The app has no user authentication. Restrict access to the local API and Docker-published service ports.
 
 ## License
 
