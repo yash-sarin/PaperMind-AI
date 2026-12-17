@@ -6,7 +6,7 @@ services:
 
     environment:
       POSTGRES_USER: papermind
-      POSTGRES_PASSWORD: ${PAPERMIND_POSTGRES_PASSWORD:-}
+      POSTGRES_PASSWORD: ${PAPERMIND_POSTGRES_PASSWORD:?Set PAPERMIND_POSTGRES_PASSWORD in the root .env file}
       POSTGRES_DB: papermind
 
     # Bind local development services to this machine only.
