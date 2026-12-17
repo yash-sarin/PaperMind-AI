@@ -1,5 +1,4 @@
 import os
-import shutil
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -7,6 +6,7 @@ from fastapi import HTTPException
 from app.services.pdf_parser_service import PDFParserService
 
 UPLOAD_DIR = "uploads"
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 Path(UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
 
@@ -16,10 +16,8 @@ class UploadService:
     @staticmethod
     def save_file(file):
 
-        # Treat the client-supplied name as untrusted input. Keep the
-        # existing filename-based document identity, but reject path
-        # components and characters that can escape or confuse the
-        # uploads directory on Windows or POSIX systems.
+        # Treat the client-supplied name as untrusted input. Reject path
+        # components and characters that are unsafe on Windows and POSIX.
         filename = file.filename
         if (
             not filename
@@ -29,6 +27,7 @@ class UploadService:
             or "\\" in filename
             or any(char in filename for char in ':*?"<>|')
             or any(ord(char) < 32 for char in filename)
+            or filename.endswith((" ", "."))
             or Path(filename).suffix.lower() != ".pdf"
         ):
             raise HTTPException(400, "Invalid PDF filename.")
@@ -39,17 +38,42 @@ class UploadService:
         if file_path.parent != upload_root:
             raise HTTPException(400, "Invalid PDF filename.")
 
-        # Exclusive creation prevents silently overwriting an existing
-        # document and refuses an existing symlink at this path.
+        # Exclusive creation prevents overwriting an existing document.
         try:
             with file_path.open("xb") as buffer:
-                shutil.copyfileobj(file.file, buffer)
-        except FileExistsError as error:
-            raise HTTPException(409, "A PDF with this filename already exists.") from error
+                total_bytes = 0
+                while True:
+                    chunk = file.file.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    total_bytes += len(chunk)
+                    if total_bytes > MAX_UPLOAD_BYTES:
+                        raise HTTPException(
+                            413,
+                            "PDF exceeds the 50 MB upload limit.",
+                        )
+                    buffer.write(chunk)
 
-        parser_data = PDFParserService.extract_text(
-            str(file_path)
-        )
+            if total_bytes == 0:
+                raise HTTPException(400, "The uploaded PDF is empty.")
+
+            # Parse before indexing; remove the stored file if it is not a
+            # readable PDF or parsing otherwise fails.
+            parser_data = PDFParserService.extract_text(str(file_path))
+
+        except FileExistsError as error:
+            raise HTTPException(
+                409,
+                "A PDF with this filename already exists.",
+            ) from error
+        except Exception as error:
+            try:
+                file_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            if isinstance(error, HTTPException):
+                raise
+            raise HTTPException(400, "Unable to read a valid PDF.") from error
 
         upload_data = {
 
