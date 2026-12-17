@@ -2,11 +2,13 @@ import os
 import shutil
 from pathlib import Path
 
+from fastapi import HTTPException
+
 from app.services.pdf_parser_service import PDFParserService
 
 UPLOAD_DIR = "uploads"
 
-Path(UPLOAD_DIR).mkdir(exist_ok=True)
+Path(UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
 
 
 class UploadService:
@@ -14,33 +16,49 @@ class UploadService:
     @staticmethod
     def save_file(file):
 
-        file_path = os.path.join(
-            UPLOAD_DIR,
-            file.filename,
-        )
+        # Treat the client-supplied name as untrusted input. Keep the
+        # existing filename-based document identity, but reject path
+        # components and characters that can escape or confuse the
+        # uploads directory on Windows or POSIX systems.
+        filename = file.filename
+        if (
+            not filename
+            or filename in {".", ".."}
+            or Path(filename).name != filename
+            or "/" in filename
+            or "\\" in filename
+            or any(char in filename for char in ':*?"<>|')
+            or any(ord(char) < 32 for char in filename)
+            or Path(filename).suffix.lower() != ".pdf"
+        ):
+            raise HTTPException(400, "Invalid PDF filename.")
 
-        with open(
-            file_path,
-            "wb",
-        ) as buffer:
+        upload_root = Path(UPLOAD_DIR).resolve()
+        file_path = (upload_root / filename).resolve()
 
-            shutil.copyfileobj(
-                file.file,
-                buffer,
-            )
+        if file_path.parent != upload_root:
+            raise HTTPException(400, "Invalid PDF filename.")
+
+        # Exclusive creation prevents silently overwriting an existing
+        # document and refuses an existing symlink at this path.
+        try:
+            with file_path.open("xb") as buffer:
+                shutil.copyfileobj(file.file, buffer)
+        except FileExistsError as error:
+            raise HTTPException(409, "A PDF with this filename already exists.") from error
 
         parser_data = PDFParserService.extract_text(
-            file_path
+            str(file_path)
         )
 
         upload_data = {
 
-            "filename": file.filename,
+            "filename": filename,
 
-            "filepath": file_path,
+            "filepath": str(file_path),
 
             "file_url":
-                f"http://127.0.0.1:8000/uploads/{file.filename}",
+                f"http://127.0.0.1:8000/uploads/{filename}",
 
             "size": os.path.getsize(
                 file_path
